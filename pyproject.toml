@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lesion-lab"
+version = "0.1.0"
+description = "Switch off parts of a small language model, live, and measure what breaks."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "torch>=2.4",
+  "transformers>=4.51,<5",
+  "safetensors",
+  "fastapi",
+  "uvicorn",
+  "websockets",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+lesion = "lesion.server:main"
+
+[tool.setuptools]
+packages = ["lesion"]
+
+[tool.setuptools.package-data]
+lesion = ["static/*"]

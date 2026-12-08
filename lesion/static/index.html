@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesion Lab</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 5h16M4 10h6M14 10h6M4 15h16M4 20h16"/>
+      </g>
+      <circle cx="12" cy="10" r="1.6" fill="var(--damage)"/>
+    </svg>
+    <span class="name">Lesion Lab</span>
+    <span class="tag">switch off parts of a language model and measure what breaks</span>
+  </div>
+  <div class="top-right">
+    <label class="field">Model
+      <select id="model"></select>
+    </label>
+    <span id="device" class="chip"></span>
+    <span id="status" class="chip status">Connecting…</span>
+  </div>
+</header>
+
+<main>
+  <section class="rail card" aria-label="Layers">
+    <div class="card-head">
+      <h2>Layers</h2>
+      <button id="sweepBtn" class="btn small" title="Remove each layer in turn and measure the damage on this prompt">Run layer sweep</button>
+    </div>
+    <div class="rail-cols" aria-hidden="true">
+      <span>#</span><span title="Attention">A</span><span title="MLP">M</span>
+      <span class="sweep-head" title="Damage when this part is removed alone (layer sweep)">damage if removed<br><i>A</i><i>M</i><i>A+M</i></span>
+      <span title="The word this layer would say if the model stopped here (logit lens)">thinking</span>
+      <span title="How much this layer changes the running state">work</span>
+    </div>
+    <div id="layers" class="layers"></div>
+    <div class="legend">
+      <span>0</span><span class="ramp"></span><span>16+ bits</span>
+      <span id="sweepNote" class="muted">No sweep yet</span>
+    </div>
+  </section>
+
+  <section class="stage">
+    <div class="answers">
+      <article class="card answer">
+        <div class="card-head"><h2><span class="dot intact"></span>Intact model</h2><span class="muted">untouched, same prompt, same dice</span></div>
+        <div id="control" class="text"></div>
+      </article>
+      <article class="card answer">
+        <div class="card-head"><h2><span class="dot lesioned"></span>Lesioned model</h2><span id="cutSummary" class="muted">nothing removed</span></div>
+        <div id="patient" class="text"></div>
+      </article>
+    </div>
+
+    <div class="card damage">
+      <div class="stats">
+        <div class="stat"><b id="statKl">–</b><span>bits of divergence per token</span></div>
+        <div class="stat"><b id="statAgree">–</b><span>next-token agreement with intact</span></div>
+        <div class="stat"><b id="statTok">0</b><span>tokens written</span></div>
+      </div>
+      <div class="plot">
+        <div class="axis"><span id="axisMax">2</span><span>0</span></div>
+        <div id="bars" class="bars" role="img" aria-label="Divergence from the intact model for each generated token"></div>
+      </div>
+    </div>
+
+    <div class="card dock">
+      <form id="ask" class="ask">
+        <input id="prompt" type="text" autocomplete="off" value="Explain why the sky is blue." aria-label="Prompt">
+        <label class="field">Length <input id="maxTokens" type="number" min="8" max="400" value="120"></label>
+        <label class="field">Randomness <input id="temp" type="number" min="0" max="1.5" step="0.1" value="0.6"></label>
+        <button id="runBtn" class="btn primary" type="submit">Run</button>
+      </form>
+      <div class="row">
+        <span class="row-label">Experiments</span>
+        <div id="presets" class="chips"></div>
+      </div>
+      <div class="row">
+        <span class="row-label">Steer tone</span>
+        <select id="steerPreset" aria-label="Steering preset"></select>
+        <input id="steerStrength" type="range" min="-1" max="1" step="0.05" value="0" aria-label="Steering strength">
+        <output id="steerValue">off</output>
+        <details class="examples">
+          <summary>Edit examples</summary>
+          <div class="examples-body">
+            <label>Push toward (one example per line)<textarea id="steerToward" rows="3"></textarea></label>
+            <label>And away from<textarea id="steerAway" rows="3"></textarea></label>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="tip" class="tip" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
