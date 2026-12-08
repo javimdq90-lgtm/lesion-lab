@@ -45,22 +45,28 @@ function on(m) {
     case "hello":
       state.ready = m.ready; state.busy = m.busy || "";
       fillModels(m.models, m.model);
+      state.public = !!m.public;
+      $("model").closest("label").hidden = state.public;
+      $("maxTokens").max = m.max_tokens; if (+$("maxTokens").value > m.max_tokens) $("maxTokens").value = m.max_tokens;
       if (m.ready) { applyState(m); $("device").textContent = m.device; if (m.sweep) applySweep(m.sweep); }
       setStatus(m.ready ? (state.busy ? "Working…" : "Ready") : m.status, m.ready && !state.busy ? "" : "live");
       refreshButtons();
       break;
     case "state": applyState(m); break;
+    case "queue":
+      setStatus(m.ahead ? `In the queue: ${m.ahead} ahead of you` : "Starting…", "live");
+      break;
     case "status": setStatus(m.msg, "live"); break;
     case "start": beginRun(); break;
     case "tok": addToken(m); break;
     case "end": state.busy = ""; setStatus("Ready"); refreshButtons(); break;
-    case "idle": state.busy = ""; if (state.ready) setStatus("Ready"); refreshButtons(); break;
+    case "idle": state.busy = ""; if (state.ready && !state.failed) setStatus("Ready"); state.failed = false; refreshButtons(); break;
     case "sweep_progress":
       state.busy = "sweep"; refreshButtons();
       setStatus(`Sweep ${Math.round((100 * m.done) / m.total)}% · ${m.msg}`, "live");
       break;
     case "sweep": applySweep(m); break;
-    case "error": setStatus(m.msg, "error"); break;
+    case "error": state.failed = true; setStatus(m.msg, "error"); break;
   }
 }
 
@@ -275,6 +281,7 @@ $("ask").addEventListener("submit", (e) => {
   e.preventDefault();
   if (state.busy === "run") return send({ op: "stop" });
   const prompt = $("prompt").value.trim(); if (!prompt) return;
+  state.busy = "run"; refreshButtons(); setStatus("Starting…", "live");
   send({ op: "run", prompt, max_tokens: +$("maxTokens").value, temperature: +$("temp").value });
 });
 $("sweepBtn").onclick = () => {

@@ -38,6 +38,19 @@ lesion --model HuggingFaceTB/SmolLM2-360M-Instruct --device cpu --port 9000 --no
 
 The model menu offers `Qwen/Qwen3-0.6B` (default), `Qwen/Qwen2.5-0.5B-Instruct`, and two SmolLM2 sizes. `--model` accepts any Hugging Face causal LM with Llama-style or GPT-2-style blocks, or a local path.
 
+## Host a public demo
+
+`lesion --public` turns the app into a shared demo: every visitor gets their own lesions and steering, all runs wait in one queue for the single model, the model is fixed, and answers are capped at 100 tokens. The included `Dockerfile` bakes the model into the image and starts in this mode on port 7860 (or `$PORT` if the host sets it).
+
+```bash
+docker build -t lesion-lab .
+docker run -p 7860:7860 lesion-lab
+```
+
+Measured in a container limited to 2 CPUs: about 4 tokens per second, 2.7 GB of memory, 4.5 GB image. Give the host at least 4 GB of memory.
+
+For a Hugging Face Space, create a Docker Space, push this repository to it, and replace the Space's `README.md` with `deploy/huggingface/README.md`. Any other host that runs a container and supports WebSockets works the same way.
+
 ## Reproduce the numbers
 
 ```bash

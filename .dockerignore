@@ -1,0 +1,7 @@
+.git
+.venv
+__pycache__
+*.pyc
+docs
+tests
+*.egg-info

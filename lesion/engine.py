@@ -68,6 +68,15 @@ class Steer:
         return bool(self.vectors) and self.strength != 0.0
 
 
+@dataclass
+class Session:
+    """One visitor's surgery state. The server keeps one per visitor when hosted;
+    scripts and single-user runs use the engine's default session."""
+    cuts: Dict[int, Tuple[bool, bool]] = field(default_factory=dict)   # layer -> (attn_off, mlp_off)
+    steer: Steer = field(default_factory=Steer)
+    stop: threading.Event = field(default_factory=threading.Event)
+
+
 class Detok:
     """Incremental detokeniser that never emits half a multi-byte character."""
 
@@ -97,9 +106,7 @@ class Engine:
         self.head = None
 
         # live state, mutated from the server thread while a run is in flight
-        self.cuts: Dict[int, Tuple[bool, bool]] = {}     # layer -> (attn_off, mlp_off)
-        self.steer = Steer()
-        self.stop = threading.Event()
+        self.s = Session()          # whose lesions the hooks are applying right now
 
         # per-forward plan read by the hooks
         self._attn_keep: List[Optional[torch.Tensor]] = []
@@ -143,8 +150,7 @@ class Engine:
         self.n_layers = len(blocks)
         self.final_norm = _resolve(model, norm_path)
         self.head = model.get_output_embeddings()
-        self.cuts = {}
-        self.steer = Steer()
+        self.s = Session()
         self._clear_plan()
         self._tap_out = [None] * self.n_layers
 
@@ -177,9 +183,9 @@ class Engine:
             hidden = output[0] if isinstance(output, tuple) else output
             changed = False
             rows = self._steer_rows
-            if rows is not None and idx in self.steer.vectors and self.steer.active:
-                push = self.steer.strength * self.steer.norms[idx] / len(self.steer.vectors)
-                hidden = hidden + (push * self.steer.vectors[idx]).view(1, 1, -1) * rows.view(-1, 1, 1)
+            if rows is not None and idx in self.s.steer.vectors and self.s.steer.active:
+                push = self.s.steer.strength * self.s.steer.norms[idx] / len(self.s.steer.vectors)
+                hidden = hidden + (push * self.s.steer.vectors[idx]).view(1, 1, -1) * rows.view(-1, 1, 1)
                 changed = True
             if self._tap:
                 self._tap_out[idx] = hidden[PATIENT, -1].detach().float()
@@ -198,12 +204,12 @@ class Engine:
         """Lesions and steering on row 0 only."""
         keep = torch.ones(batch, device=self.device, dtype=self.dtype)
         keep[PATIENT] = 0
-        cuts = dict(self.cuts)
+        cuts = dict(self.s.cuts)
         for i in range(self.n_layers):
             attn_off, mlp_off = cuts.get(i, (False, False))
             self._attn_keep[i] = keep if attn_off else None
             self._mlp_keep[i] = keep if mlp_off else None
-        self._steer_rows = (1 - keep) if self.steer.active else None
+        self._steer_rows = (1 - keep) if self.s.steer.active else None
 
     # --------------------------------------------------------------- prompts
 
@@ -252,8 +258,10 @@ class Engine:
 
     @torch.no_grad()
     def run(self, prompt: str, emit: Emit, max_tokens: int = 120, temperature: float = 0.6,
-            seed: Optional[int] = None) -> None:
-        self.stop.clear()
+            seed: Optional[int] = None, session: Optional[Session] = None) -> None:
+        if session is not None:
+            self.s = session
+        self.s.stop.clear()
         gen = torch.Generator().manual_seed(seed if seed is not None else torch.seed() % (2**31))
         eos = self._eos_ids()
         pad = next(iter(eos))
@@ -268,7 +276,7 @@ class Engine:
         emit({"t": "start", "prompt": prompt})
         try:
             for step in range(max_tokens):
-                if self.stop.is_set() or not (live[PATIENT] or live[CONTROL]):
+                if self.s.stop.is_set() or not (live[PATIENT] or live[CONTROL]):
                     break
                 self._arm_live(3)
                 self._tap = True
@@ -279,7 +287,7 @@ class Engine:
                 logp = torch.log_softmax(logits, dim=-1)
 
                 u = float(torch.rand((), generator=gen))
-                msg: dict = {"t": "tok", "i": step, "cuts": self.cut_list(), "steer": self.steer.strength}
+                msg: dict = {"t": "tok", "i": step, "cuts": self.cut_list(), "steer": self.s.steer.strength}
                 nxt = {}
                 for row in (PATIENT, CONTROL):
                     if not live[row]:
@@ -326,10 +334,13 @@ class Engine:
     # ----------------------------------------------------------------- sweep
 
     @torch.no_grad()
-    def sweep(self, prompt: str, emit: Emit, answer_tokens: int = 40, chunk: int = 7) -> None:
+    def sweep(self, prompt: str, emit: Emit, answer_tokens: int = 40, chunk: int = 7,
+              session: Optional[Session] = None) -> None:
         """Remove each layer's attention, MLP, or both, one at a time, and score how far
         the model's predictions move on its own intact answer to `prompt`."""
-        self.stop.clear()
+        if session is not None:
+            self.s = session
+        self.s.stop.clear()
         self._clear_plan()
         prompt_ids = self._encode_chat(prompt)
         emit({"t": "sweep_progress", "done": 0, "total": 3 * self.n_layers, "msg": "Writing the intact answer…"})
@@ -348,7 +359,7 @@ class Engine:
         try:
             for mode in ("attn", "mlp", "both"):
                 for lo in range(0, self.n_layers, chunk):
-                    if self.stop.is_set():
+                    if self.s.stop.is_set():
                         return
                     layers = list(range(lo, min(lo + chunk, self.n_layers)))
                     self._clear_plan()
@@ -389,18 +400,24 @@ class Engine:
         mid = self.n_layers // 2
         return [i for i in (mid, mid + 1, mid + 2) if i < self.n_layers]
 
+    @staticmethod
+    def same_examples(s: Session, toward: str, away: str) -> bool:
+        return (toward, away) == (s.steer.toward, s.steer.away) and bool(s.steer.vectors)
+
     @torch.no_grad()
-    def set_steer(self, toward: str, away: str, strength: float) -> None:
+    def set_steer(self, toward: str, away: str, strength: float, session: Optional[Session] = None) -> None:
         """Build a direction from two sets of example lines (one example per line):
-        mean residual on `toward` minus mean residual on `away`."""
+        mean residual on `toward` minus mean residual on `away`. Changing only the
+        strength touches no model state, so it is safe while another run is in flight."""
+        s = session or self.s
         strength = max(-1.0, min(1.0, float(strength)))
-        if (toward, away) == (self.steer.toward, self.steer.away) and self.steer.vectors:
-            self.steer.strength = strength
+        if self.same_examples(s, toward, away):
+            s.steer.strength = strength
             return
-        pos = [s.strip() for s in toward.splitlines() if s.strip()]
-        neg = [s.strip() for s in away.splitlines() if s.strip()]
+        pos = [x.strip() for x in toward.splitlines() if x.strip()][:8]
+        neg = [x.strip() for x in away.splitlines() if x.strip()][:8]
         if not pos or not neg:
-            self.steer = Steer(toward=toward, away=away)
+            s.steer = Steer(toward=toward, away=away)
             return
         layers = self.steer_layers()
         self._clear_plan()
@@ -408,7 +425,7 @@ class Engine:
         def mean_state(lines: Iterable[str]):
             acc = {i: [] for i in layers}
             for line in lines:
-                ids = self.tok(line, return_tensors="pt").input_ids.to(self.device)
+                ids = self.tok(line, return_tensors="pt").input_ids[:, :128].to(self.device)
                 hs = self.model(input_ids=ids, output_hidden_states=True).hidden_states
                 for i in layers:
                     acc[i].append(hs[i + 1][0, 1:].float())     # skip position 0: it is an outlier sink
@@ -420,33 +437,35 @@ class Engine:
             diff = a[i].mean(0) - b[i].mean(0)
             steer.vectors[i] = (diff / diff.norm().clamp_min(1e-6)).to(self.dtype)
             steer.norms[i] = float(torch.cat([a[i], b[i]]).norm(dim=-1).median())
-        self.steer = steer
+        s.steer = steer
 
     # ----------------------------------------------------------------- state
 
-    def set_cut(self, layer: int, attn_off: bool, mlp_off: bool) -> None:
+    def set_cut(self, layer: int, attn_off: bool, mlp_off: bool, session: Optional[Session] = None) -> None:
+        s = session or self.s
         if not 0 <= layer < self.n_layers:
             return
-        cuts = dict(self.cuts)
+        cuts = dict(s.cuts)
         if attn_off or mlp_off:
             cuts[layer] = (bool(attn_off), bool(mlp_off))
         else:
             cuts.pop(layer, None)
-        self.cuts = cuts
+        s.cuts = cuts
 
-    def set_cuts(self, cuts: Iterable[Sequence]) -> None:
-        self.cuts = {int(l): (bool(a), bool(m)) for l, a, m in cuts
-                     if 0 <= int(l) < self.n_layers and (a or m)}
+    def set_cuts(self, cuts: Iterable[Sequence], session: Optional[Session] = None) -> None:
+        (session or self.s).cuts = {int(l): (bool(a), bool(m)) for l, a, m in cuts
+                                    if 0 <= int(l) < self.n_layers and (a or m)}
 
-    def cut_list(self) -> List[list]:
-        return [[l, int(a), int(m)] for l, (a, m) in sorted(self.cuts.items())]
+    def cut_list(self, session: Optional[Session] = None) -> List[list]:
+        return [[l, int(a), int(m)] for l, (a, m) in sorted((session or self.s).cuts.items())]
 
-    def snapshot(self) -> dict:
+    def snapshot(self, session: Optional[Session] = None) -> dict:
+        s = session or self.s
         return {
             "model": self.model_id,
             "layers": self.n_layers,
             "device": str(self.device).upper(),
-            "cuts": self.cut_list(),
-            "steer": {"toward": self.steer.toward, "away": self.steer.away,
-                      "strength": self.steer.strength, "layers": self.steer_layers()},
+            "cuts": self.cut_list(s),
+            "steer": {"toward": s.steer.toward, "away": s.steer.away,
+                      "strength": s.steer.strength, "layers": self.steer_layers()},
         }
