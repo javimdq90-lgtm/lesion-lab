@@ -22,7 +22,7 @@ Lesion Lab runs a small open model on your own machine and puts two copies side 
 Needs Python 3.10+ and about 2 GB of disk for the default model, which downloads on first start.
 
 ```bash
-git clone <your-repo-url> lesion-lab && cd lesion-lab
+git clone https://github.com/javimdq90-lgtm/lesion-lab.git && cd lesion-lab
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
 lesion
