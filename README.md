@@ -38,6 +38,14 @@ lesion --model HuggingFaceTB/SmolLM2-360M-Instruct --device cpu --port 9000 --no
 
 The model menu offers `Qwen/Qwen3-0.6B` (default), `Qwen/Qwen2.5-0.5B-Instruct`, and two SmolLM2 sizes. `--model` accepts any Hugging Face causal LM with Llama-style or GPT-2-style blocks, or a local path.
 
+## Reproduce the numbers
+
+```bash
+python -m lesion.experiments
+```
+
+This runs a fixed set of lesions with randomness off and prints the sweep and results as Markdown tables. A step-by-step walkthrough with the expected numbers is in [`docs/article.md`](docs/article.md).
+
 ## Things to try
 
 1. Run the sweep first. On Qwen3-0.6B with the default prompt, three components dominate: layer 0's attention and the MLPs of layers 1 and 2 each cost more than 10 bits when removed. Every other single component costs about 1 bit or less.
