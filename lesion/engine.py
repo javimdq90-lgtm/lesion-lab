@@ -119,8 +119,13 @@ class Engine:
         self._hooks.clear()
         self.model = None
 
-        tok = AutoTokenizer.from_pretrained(model_id)
-        model = AutoModelForCausalLM.from_pretrained(model_id, dtype=self.dtype)
+        try:
+            tok = AutoTokenizer.from_pretrained(model_id)
+            model = AutoModelForCausalLM.from_pretrained(model_id, dtype=self.dtype)
+        except OSError:
+            # Hub unreachable: fall back to whatever is already in the local cache.
+            tok = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+            model = AutoModelForCausalLM.from_pretrained(model_id, dtype=self.dtype, local_files_only=True)
         model.to(self.device).eval()
         self._adopt(model, tok, model_id)
         emit({"t": "status", "msg": "Ready"})

@@ -12,7 +12,7 @@ Lesion Lab runs a small open model on your own machine and puts two copies side 
 
 - **Intact vs. lesioned, side by side.** Both answer the same prompt with the same random draws, so with nothing removed the two columns are identical. Any difference comes from your surgery.
 - **A measured damage score.** For every token, the app compares the lesioned model's next-token prediction with what the intact model predicts for the same text, and reports the gap in bits (KL divergence). Tokens are shaded by that gap and plotted underneath.
-- **A layer sweep.** One click removes each layer's attention, MLP, and both, one at a time, and scores the damage on the current prompt. The result is a heatmap down the layer list, so importance is measured rather than guessed.
+- **A layer sweep.** One click removes each layer's attention, MLP, and both, one at a time, and scores the damage on the current prompt. The result is a heatmap down the layer list, so importance is measured rather than guessed. Each layer then gets a plain label (critical, matters, low impact) and, where one half dominates, which half is responsible. Layers have no built-in names, so these labels hold for the prompt you swept and nothing more.
 - **What each layer is "thinking".** Next to every layer is the word the model would say if it stopped there (a logit lens), plus how much that layer changed the running state.
 - **Tone steering from your own examples.** Give a few lines to push toward and a few to push away from; the app builds a direction from them and adds it at the middle layers.
 - **One-click experiments.** Remove the middle third, every other layer, or (after a sweep) the five least important layers.

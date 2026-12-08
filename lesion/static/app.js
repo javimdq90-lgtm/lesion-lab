@@ -83,7 +83,7 @@ function buildRail(n) {
       <button class="tog" data-act="attn" aria-label="Layer ${i} attention">A</button>
       <button class="tog" data-act="mlp" aria-label="Layer ${i} MLP">M</button>
       <div class="cells"><span class="cell"></span><span class="cell"></span><span class="cell"></span></div>
-      <span class="lens"></span><span class="work"><i></i></span>`;
+      <span class="tag none">–</span><span class="lens"></span><span class="work"><i></i></span>`;
     box.appendChild(row);
   }
   $("sweepNote").textContent = "No sweep yet";
@@ -131,6 +131,16 @@ function applySweep(m) {
     cell.style.background = tint(heat(bits));
     cell.dataset.tip = `Layer ${i}, ${mode === "both" ? "whole layer" : mode === "attn" ? "attention" : "MLP"} removed\n${fmt(bits)} bits of divergence\n${Math.round(100 * m.agree[mode][i])}% next-token agreement with intact`;
   }));
+  m.kl.both.forEach((bits, i) => {
+    const tag = rows[i] && rows[i].querySelector(".tag"); if (!tag) return;
+    const [level, name] = bits >= 4 ? ["critical", "critical"] : bits >= 0.6 ? ["matters", "matters"] : ["low", "low impact"];
+    const a = m.kl.attn[i], p = m.kl.mlp[i];
+    const part = level === "low" ? "" : a >= 2 * p ? " · attention" : p >= 2 * a ? " · MLP" : "";
+    tag.className = "tag " + level; tag.textContent = name + part;
+    tag.dataset.tip = `Removing layer ${i} costs ${fmt(bits)} bits on this prompt` +
+      (part ? `\nMost of that comes from its ${part.slice(3)} (${fmt(Math.max(a, p))} bits alone)` : "") +
+      `\nMeasured, not a built-in name: rerun the sweep for another prompt`;
+  });
   $("sweepNote").textContent = `Swept on “${m.prompt.length > 26 ? m.prompt.slice(0, 26) + "…" : m.prompt}”`;
   buildPresets();
 }

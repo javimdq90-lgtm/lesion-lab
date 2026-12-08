@@ -43,8 +43,10 @@ class Lab:
 
     # events from worker threads -> every connected browser
     def emit(self, msg: dict) -> None:
-        if msg.get("t") == "status":
+        if msg.get("t") in ("status", "error"):
             self.status = msg["msg"]
+        if msg.get("t") == "error":
+            print(f"[lesion] {msg['msg']}", flush=True)
         if msg.get("t") == "sweep":
             self.last_sweep = msg
         if self.loop is None:

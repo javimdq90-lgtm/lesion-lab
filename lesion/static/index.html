@@ -16,7 +16,7 @@
       <circle cx="12" cy="10" r="1.6" fill="var(--damage)"/>
     </svg>
     <span class="name">Lesion Lab</span>
-    <span class="tag">switch off parts of a language model and measure what breaks</span>
+    <span class="tagline">switch off parts of a language model and measure what breaks</span>
   </div>
   <div class="top-right">
     <label class="field">Model
@@ -36,6 +36,7 @@
     <div class="rail-cols" aria-hidden="true">
       <span>#</span><span title="Attention">A</span><span title="MLP">M</span>
       <span class="sweep-head" title="Damage when this part is removed alone (layer sweep)">damage if removed<br><i>A</i><i>M</i><i>A+M</i></span>
+      <span title="Label from the layer sweep: how much the answer changes when the whole layer is removed">measured</span>
       <span title="The word this layer would say if the model stopped here (logit lens)">thinking</span>
       <span title="How much this layer changes the running state">work</span>
     </div>
@@ -43,6 +44,13 @@
     <div class="legend">
       <span>0</span><span class="ramp"></span><span>16+ bits</span>
       <span id="sweepNote" class="muted">No sweep yet</span>
+    </div>
+    <div class="key">
+      <p><b>A</b> attention: lets the current word look back at earlier words. <b>M</b> MLP: processes each word on its own.</p>
+      <p>Layers have no built-in names. The labels are measured by the sweep, for this prompt only:
+        <span class="tag critical">critical</span> 4+ bits lost when removed,
+        <span class="tag matters">matters</span> 0.6 to 4,
+        <span class="tag low">low impact</span> below 0.6.</p>
     </div>
   </section>
 
